@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Enso - 策略棋</title>
+    <style>
+        :root {
+            --bg-color: #e8f5e9;
+            --board-frame: #2e7d32;
+            --cell-bg: #a5d6a7;
+            --cell-center: #81c784;
+            --grid-line: #1b5e20;
+            --black-grad: radial-gradient(circle at 30% 30%, #555, #000);
+            --white-grad: radial-gradient(circle at 30% 30%, #fff, #ccc);
+            --hl-move: #fff176; /* 正常移动：黄框色块 */
+            --hl-cap: #ff8a65;  /* 强制吃子：红框色块 */
+        }
+
+        body {
+            font-family: "PingFang SC", "Microsoft YaHei", sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; padding: 0;
+            display: flex; flex-direction: column; align-items: center;
+            user-select: none; touch-action: manipulation;
+        }
+
+        /* 开始界面：恢复大字体标题 */
+        #start-screen {
+            width: 90%; max-width: 400px; text-align: center; padding-top: 30px;
+        }
+
+        h1 {
+            font-size: 80px; margin: 10px 0; color: #1b5e20; font-weight: 900;
+            letter-spacing: -2px; text-align: center;
+        }
+
+        .rules-card {
+            text-align: left; background: white; padding: 20px; border-radius: 12px;
+            font-size: 14px; line-height: 1.6; color: #333; margin: 20px 0;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.1); border: 1px solid #c8e6c9;
+        }
+
+        .rules-card b { color: #1b5e20; font-size: 16px; }
+
+        .btn {
+            width: 100%; padding: 16px; margin: 8px 0; font-size: 18px;
+            font-weight: bold; border: none; border-radius: 12px;
+            cursor: pointer; transition: transform 0.1s;
+        }
+        .btn-pvp { background: #2e7d32; color: white; }
+        .btn-black { background: #1a1a1a; color: white; }
+        .btn-white { background: #fff; color: #333; border: 2px solid #333; }
+        .btn:active { transform: scale(0.97); }
+
+        /* 游戏界面 */
+        #game-container { display: none; width: 100%; max-width: 420px; text-align: center; }
+        #status { margin: 15px 0; font-size: 22px; font-weight: bold; color: #1b5e20; min-height: 32px; }
+
+        /* 棋盘立体轮廓 */
+        #board-3d-frame {
+            padding: 10px;
+            background: var(--board-frame);
+            border-radius: 8px;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.3), inset 0 2px 4px rgba(255,255,255,0.3);
+            display: inline-block;
+        }
+
+        #board {
+            display: grid; grid-template-columns: repeat(6, 1fr); gap: 1.5px;
+            background-color: var(--grid-line);
+            width: 88vw; height: 88vw; max-width: 360px; max-height: 360px;
+            border: 1px solid var(--grid-line);
+        }
+
+        .cell {
+            background-color: var(--cell-bg);
+            display: flex; justify-content: center; align-items: center;
+            position: relative; transition: background-color 0.2s;
+        }
+        .cell.is-center { background-color: var(--cell-center); }
+        .cell-id { position: absolute; top: 2px; left: 3px; font-size: 9px; color: rgba(0,0,0,0.15); }
+
+        /* 恢复原样的高亮色块 */
+        .hl-move { background-color: var(--hl-move) !important; }
+        .hl-cap { background-color: var(--hl-cap) !important; }
+
+        /* 立体棋子设计 */
+        .piece {
+            width: 82%; height: 82%; border-radius: 50%; z-index: 2;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            position: relative;
+        }
+        .black {
+            background: var(--black-grad);
+            box-shadow: 0 5px 8px rgba(0,0,0,0.5), inset 0 -3px 5px rgba(0,0,0,0.6);
+        }
+        .white {
+            background: var(--white-grad);
+            box-shadow: 0 5px 8px rgba(0,0,0,0.15), inset 0 -3px 4px rgba(0,0,0,0.1);
+        }
+        
+        /* 选中状态：棋子浮起 */
+        .selected {
+            transform: scale(1.1) translateY(-5px);
+            box-shadow: 0 12px 20px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+
+        .win-msg { color: #d32f2f !important; animation: pulse 1s infinite; }
+        @keyframes pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+    </style>
+</head>
+<body>
+
+    <div id="start-screen">
+        <h1>Enso</h1>
+        <div class="rules-card">
+            <b>1. 移动规则：</b><br>
+            • <b>强制吃子</b>：若棋子相邻有敌方，必须移动并吃掉它（不能跳过棋子）。<br>
+            • <b>靠近对手</b>：若周围只有友军，须移动到与对手相邻的空位。<br>
+            • <b>孤立不可动</b>：周围无任何棋子时不可移动。<br><br>
+            <b>2. 获胜条件：</b><br>
+            • 只有<b>中心区域</b>(深色格)的棋子达成孤立时获胜。<br>
+            • <b>同时孤立</b>：若移动导致双方都孤立，移动方优先获胜。<br>
+            • 无法移动棋子的一方输掉游戏。
+        </div>
+        <button class="btn btn-pvp" onclick="startGame('pvp')">双人对战</button>
+        <button class="btn btn-black" onclick="startGame('pve', 'black')">人机对战 (黑棋)</button>
+        <button class="btn btn-white" onclick="startGame('pve', 'white')">人机对战 (白棋)</button>
+    </div>
+
+    <div id="game-container">
+        <div id="status">轮到黑棋</div>
+        <div id="board-3d-frame">
+            <div id="board"></div>
+        </div>
+        <div style="margin-top: 25px;">
+            <button class="btn btn-white" style="width: 60%; padding: 12px;" onclick="location.reload()">退出游戏</button>
+        </div>
+    </div>
+
+<script>
+    let board = []; 
+    let currentPlayer = 1; 
+    let gameActive = false;
+    let gameMode = 'pvp';
+    let humanColor = 1;
+    let selectedIndex = null;
+    let validMoves = [];
+
+    const blackInitial = [1,2,3,7,8,9,13,14,23,24,28,29,30,34,35,36];
+    const whiteInitial = [4,5,6,10,11,12,17,18,19,20,25,26,27,31,32,33];
+
+    function startGame(mode, color) {
+        gameMode = mode;
+        humanColor = color === 'white' ? 2 : 1;
+        document.getElementById('start-screen').style.display = 'none';
+        document.getElementById('game-container').style.display = 'block';
+        initBoard();
+        gameActive = true;
+        render();
+        if (gameMode === 'pve' && currentPlayer !== humanColor) setTimeout(aiMove, 800);
+    }
+
+    function initBoard() {
+        board = Array(36).fill(0);
+        blackInitial.forEach(id => board[id-1] = 1);
+        whiteInitial.forEach(id => board[id-1] = 2);
+    }
+
+    function getCoord(idx) { return { r: Math.floor(idx / 6), c: idx % 6 }; }
+    function getIndex(r, c) { return (r < 0 || r >= 6 || c < 0 || c >= 6) ? -1 : r * 6 + c; }
+    function isCenter(idx) {
+        const { r, c } = getCoord(idx);
+        return r > 0 && r < 5 && c > 0 && c < 5;
+    }
+
+    function getNeighbors(idx, tempBoard = board) {
+        const { r, c } = getCoord(idx);
+        let ns = [];
+        for (let dr = -1; dr <= 1; dr++) {
+            for (let dc = -1; dc <= 1; dc++) {
+                if (dr === 0 && dc === 0) continue;
+                let ni = getIndex(r + dr, c + dc);
+                if (ni !== -1) ns.push(ni);
+            }
+        }
+        return ns;
+    }
+
+    function isPathClear(fromIdx, toIdx, tempBoard = board) {
+        const from = getCoord(fromIdx);
+        const to = getCoord(toIdx);
+        const dr = Math.sign(to.r - from.r);
+        const dc = Math.sign(to.c - from.c);
+        let curR = from.r + dr, curC = from.c + dc;
+        while (curR !== to.r || curC !== to.c) {
+            if (tempBoard[getIndex(curR, curC)] !== 0) return false;
+            curR += dr; curC += dc;
+        }
+        return true;
+    }
+
+    function getPieceValidMoves(idx, tempBoard = board) {
+        const player = tempBoard[idx];
+        const opponent = player === 1 ? 2 : 1;
+        const ns = getNeighbors(idx, tempBoard);
+        const hasEnemy = ns.some(n => tempBoard[n] === opponent);
+        const hasFriend = ns.some(n => tempBoard[n] === player);
+
+        if (!hasEnemy && !hasFriend) return [];
+
+        let moves = [];
+        const { r, c } = getCoord(idx);
+        const directions = [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+
+        if (hasEnemy) {
+            directions.forEach(([dr, dc]) => {
+                let curR = r + dr, curC = c + dc;
+                while (curR >= 0 && curR < 6 && curC >= 0 && curC < 6) {
+                    let target = getIndex(curR, curC);
+                    if (tempBoard[target] === opponent) {
+                        if (isPathClear(idx, target, tempBoard)) moves.push({ to: target, type: 'capture' });
+                        break; 
+                    } else if (tempBoard[target] !== 0) break;
+                    curR += dr; curC += dc;
+                }
+            });
+        } else if (hasFriend) {
+            for (let i = 0; i < 36; i++) {
+                if (tempBoard[i] === 0) {
+                    if (getNeighbors(i, tempBoard).some(n => tempBoard[n] === opponent)) {
+                        const tr = Math.floor(i/6), tc = i%6;
+                        const dr = Math.abs(r-tr), dc = Math.abs(c-tc);
+                        if ((dr === 0 || dc === 0 || dr === dc) && isPathClear(idx, i, tempBoard)) {
+                            moves.push({ to: i, type: 'normal' });
+                        }
+                    }
+                }
+            }
+        }
+        return moves;
+    }
+
+    function checkWin(tempBoard, mover) {
+        // 先检查发起移动的玩家
+        for (let i = 0; i < 36; i++) {
+            if (tempBoard[i] === mover && isCenter(i)) {
+                if (getNeighbors(i, tempBoard).every(n => tempBoard[n] === 0)) return mover;
+            }
+        }
+        // 再检查另一方
+        const opponent = mover === 1 ? 2 : 1;
+        for (let i = 0; i < 36; i++) {
+            if (tempBoard[i] === opponent && isCenter(i)) {
+                if (getNeighbors(i, tempBoard).every(n => tempBoard[n] === 0)) return opponent;
+            }
+        }
+        return null;
+    }
+
+    function executeMove(from, to) {
+        const mover = board[from];
+        board[to] = board[from];
+        board[from] = 0;
+        selectedIndex = null;
+        validMoves = [];
+
+        let winner = checkWin(board, mover);
+        if (winner) {
+            gameActive = false;
+            render();
+            showWin(winner);
+            return;
+        }
+
+        currentPlayer = (mover === 1) ? 2 : 1;
+        
+        let canMove = false;
+        for(let i=0; i<36; i++) {
+            if(board[i] === currentPlayer && getPieceValidMoves(i).length > 0) {
+                canMove = true; break;
+            }
+        }
+        
+        if (!canMove) {
+            gameActive = false;
+            render();
+            showWin(mover); 
+            return;
+        }
+
+        render();
+        if (gameActive && gameMode === 'pve' && currentPlayer !== humanColor) setTimeout(aiMove, 600);
+    }
+
+    function showWin(w) {
+        const el = document.getElementById('status');
+        el.innerText = `${w === 1 ? '黑棋' : '白棋'} 获得了胜利！`;
+        el.classList.add('win-msg');
+    }
+
+    function aiMove() {
+        let all = [];
+        for (let i = 0; i < 36; i++) {
+            if (board[i] === currentPlayer) {
+                getPieceValidMoves(i).forEach(m => all.push({ from: i, to: m.to, type: m.type }));
+            }
+        }
+        if (all.length === 0) return;
+
+        all.forEach(move => {
+            let score = 0;
+            let nextBoard = [...board];
+            nextBoard[move.to] = nextBoard[move.from];
+            nextBoard[move.from] = 0;
+
+            if (checkWin(nextBoard, currentPlayer) === currentPlayer) score += 2000;
+            if (move.type === 'capture') score += 50;
+
+            for (let i = 0; i < 36; i++) {
+                if (board[i] === humanColor && isCenter(i)) {
+                    let ns = getNeighbors(i);
+                    let myNeighbors = ns.filter(n => board[n] === currentPlayer);
+                    if (myNeighbors.length === 1 && myNeighbors[0] === move.from) score -= 1200; 
+                }
+            }
+            if (isCenter(move.to)) score += 20;
+            move.score = score + Math.random() * 15;
+        });
+
+        all.sort((a, b) => b.score - a.score);
+        executeMove(all[0].from, all[0].to);
+    }
+
+    function handleCellClick(i) {
+        if (!gameActive || (gameMode === 'pve' && currentPlayer !== humanColor)) return;
+        if (board[i] === currentPlayer) {
+            selectedIndex = i;
+            validMoves = getPieceValidMoves(i);
+            render();
+        } else {
+            let m = validMoves.find(mv => mv.to === i);
+            if (m) executeMove(selectedIndex, i);
+        }
+    }
+
+    function render() {
+        const boardEl = document.getElementById('board');
+        boardEl.innerHTML = '';
+        for (let i = 0; i < 36; i++) {
+            const cell = document.createElement('div');
+            cell.className = 'cell' + (isCenter(i) ? ' is-center' : '');
+            cell.innerHTML = `<span class="cell-id">${i+1}</span>`;
+            
+            if (board[i] !== 0) {
+                const p = document.createElement('div');
+                p.className = `piece ${board[i] === 1 ? 'black' : 'white'} ${selectedIndex === i ? 'selected' : ''}`;
+                cell.appendChild(p);
+            }
+
+            let m = validMoves.find(mv => mv.to === i);
+            if (m) {
+                cell.classList.add(m.type === 'capture' ? 'hl-cap' : 'hl-move');
+            }
+
+            cell.onclick = () => handleCellClick(i);
+            boardEl.appendChild(cell);
+        }
+        if (gameActive) {
+            document.getElementById('status').innerText = currentPlayer === 1 ? "轮到：黑棋" : "轮到：白棋";
+        }
+    }
+</script>
+</body>
+</html>
